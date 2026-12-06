@@ -18,6 +18,7 @@ import {
   setInboxCocinero,
 } from './cocinaBridge.js';
 import { applyLayout, applyCocinaInbox } from './layoutApply.js';
+import { getDeployStatuses } from './kioskStatus.js';
 import { getCachedPreviews, setPreviewOptions, setPreviewsLive } from './screenCapture.js';
 import { readConfig } from './hubSocket.js';
 import { logger } from '../shared/logger.js';
@@ -126,7 +127,8 @@ export function registerIpc(): void {
     const { getLayout } = await import('./layoutStore.js');
     const profile = await getLayout(id);
     if (!profile) throw new Error('Perfil no encontrado: ' + id);
-    return applyLayout(profile, opts);
+    const inbox = await readInbox();
+    return applyLayout(profile, { ...opts, authBundle: inbox?.authBundle });
   });
 
   ipcMain.handle(
@@ -143,6 +145,8 @@ export function registerIpc(): void {
   ipcMain.handle(IpcChannel.COCINA_IMPORT_FILE, async () => {
     return toPublicInbox(await importFromFile());
   });
+
+  ipcMain.handle(IpcChannel.HUB_DEPLOY_STATUS, () => getDeployStatuses());
 
   ipcMain.handle(IpcChannel.HUB_ZOOM_GET, () => readChromeZooms());
 

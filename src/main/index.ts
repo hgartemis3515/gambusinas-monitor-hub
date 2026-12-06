@@ -2,7 +2,7 @@ import { app, BrowserWindow, screen, Menu, shell } from 'electron';
 import { join } from 'node:path';
 import { registerIpc } from './ipc.js';
 import { startCocinaServer } from './cocinaServer.js';
-import { startHubSocket, onStatus, readConfig, saveConfig, getStatus } from './hubSocket.js';
+import { startHubSocket, onStatus, readConfig, saveConfig, getStatus, waitForHubConnected } from './hubSocket.js';
 import { isWin } from './native/win32.js';
 import { logger, getLogFilePath } from '../shared/logger.js';
 import { IpcChannel } from '../shared/ipc-channels.js';
@@ -13,6 +13,7 @@ import { closeIdentifyOverlays } from './identifyOverlays.js';
 import { applyOpenAtLogin } from './loginItem.js';
 import { readInbox } from './cocinaBridge.js';
 import { applyCocinaInbox } from './layoutApply.js';
+import { inspectAuthBundle, slotNeedsAuthInject, startupDeployDecision } from './deploySession.js';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -134,10 +135,22 @@ async function maybeAutoDespegarOnStartup(): Promise<void> {
     logger.info('autoDeployOnStartup: sin backendUrl, skip');
     return;
   }
+  const connected = await waitForHubConnected(8000);
   try {
     const inbox = await readInbox();
     if (!inbox?.slots?.length) {
       logger.info('autoDeployOnStartup: sin layout de Cocina, skip');
+      return;
+    }
+    const needs = inbox.slots.some((slot) => slotNeedsAuthInject(slot));
+    const auth = inspectAuthBundle(inbox.authBundle);
+    const decision = startupDeployDecision({
+      socketConnected: connected,
+      finishedWaiting: true,
+      authOk: !needs || auth.ok,
+    });
+    if (decision !== 'deploy') {
+      logger.info('autoDeployOnStartup: skip', { decision, connected });
       return;
     }
     const res = await applyCocinaInbox({ kiosk: cfg.fullscreenOnDeploy !== false });

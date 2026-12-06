@@ -97,6 +97,13 @@ export interface LayoutProfile {
   slots: LayoutSlot[];
 }
 
+export type KioskViewState = 'abierto' | 'login' | 'sin-senal';
+
+export interface MonitorDeployStatus {
+  monitorIndex: number;
+  state: KioskViewState;
+}
+
 export interface CocinaLayoutImport {
   source: 'appcocina';
   profileName?: string;

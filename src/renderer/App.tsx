@@ -2,6 +2,7 @@ import React from 'react';
 import type {
   HubConfig,
   HubCocinero,
+  KioskViewState,
   LayoutSlot,
   MonitorInfo,
   MonitorPreview,
@@ -46,6 +47,7 @@ export function App(): React.ReactElement {
   const [identifyOn, setIdentifyOn] = React.useState(false);
   const [changingMonitor, setChangingMonitor] = React.useState<number | null>(null);
   const [zooms, setZooms] = React.useState<Record<string, number>>({});
+  const [deployByMonitor, setDeployByMonitor] = React.useState<Map<number, KioskViewState>>(new Map());
   const zoomTimers = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
 
   function getHub(): HubApi | null {
@@ -125,6 +127,30 @@ export function App(): React.ReactElement {
       /* best-effort */
     }
   }, []);
+
+  React.useEffect(() => {
+    if (view !== 'monitores') return;
+    let stop = false;
+    const tick = async () => {
+      const hub = getHub();
+      if (!hub?.getDeployStatus) return;
+      try {
+        const rows = await hub.getDeployStatus();
+        if (stop) return;
+        const map = new Map<number, KioskViewState>();
+        for (const row of rows) map.set(row.monitorIndex, row.state);
+        setDeployByMonitor(map);
+      } catch {
+        /* el estado del kiosk no bloquea la vista */
+      }
+    };
+    void tick();
+    const id = setInterval(() => void tick(), 3000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [view]);
 
   React.useEffect(() => {
     if (view !== 'monitores') return;
@@ -313,6 +339,7 @@ export function App(): React.ReactElement {
                     }
                     cocineros={cocineros}
                     changingCocinero={changingMonitor === m.index}
+                    deployState={slotByMonitor.has(m.index) ? deployByMonitor.get(m.index) : undefined}
                     onSetMode={handleSetMode}
                     chromeZoom={zooms[String(m.index)] ?? 100}
                     onChromeZoom={(z) => handleChromeZoom(m.index, z)}

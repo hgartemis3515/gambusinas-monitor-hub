@@ -12,6 +12,7 @@ import type {
   HubConfig,
   HubCocinero,
   HubUpdateStatus,
+  MonitorDeployStatus,
 } from '../shared/types.js';
 
 export interface HubApi {
@@ -51,6 +52,7 @@ export interface HubApi {
   onHubStatus: (cb: (s: string) => void) => void;
   onInboxUpdated: (cb: () => void) => () => void;
   getVersion: () => Promise<string>;
+  getDeployStatus: () => Promise<MonitorDeployStatus[]>;
   getChromeZooms: () => Promise<Record<string, number>>;
   setChromeZoom: (monitorIndex: number, percent: number) => Promise<{ zoom: number; live: boolean }>;
   getUpdateStatus: () => Promise<HubUpdateStatus>;
@@ -85,6 +87,7 @@ try {
     setHubConfig: (cfg) => ipcRenderer.invoke(IpcChannel.HUB_CONFIG_SET, cfg),
     getHubStatus: () => ipcRenderer.invoke(IpcChannel.HUB_STATUS),
     getVersion: () => ipcRenderer.invoke(IpcChannel.HUB_VERSION),
+    getDeployStatus: () => ipcRenderer.invoke(IpcChannel.HUB_DEPLOY_STATUS),
     getChromeZooms: () => ipcRenderer.invoke(IpcChannel.HUB_ZOOM_GET),
     setChromeZoom: (monitorIndex, percent) =>
       ipcRenderer.invoke(IpcChannel.HUB_ZOOM_SET, monitorIndex, percent),

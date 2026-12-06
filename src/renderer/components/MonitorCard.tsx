@@ -1,5 +1,5 @@
 import React from 'react';
-import type { HubCocinero, MonitorInfo, PreviewScale, WindowInfo, WindowMode } from '@shared/types';
+import type { HubCocinero, KioskViewState, MonitorInfo, PreviewScale, WindowInfo, WindowMode } from '@shared/types';
 import { ChromeZoomSlider } from './ChromeZoomSlider';
 import { CocineroSelect } from './CocineroSelect';
 
@@ -13,6 +13,7 @@ interface Props {
   cocineroNombre?: string;
   cocineros: HubCocinero[];
   changingCocinero?: boolean;
+  deployState?: KioskViewState;
   onSetMode: (hwnd: number, mode: WindowMode) => void;
   onChromeZoom: (zoom: number) => void;
   onChangeCocinero: (cook: HubCocinero) => void;
@@ -28,6 +29,7 @@ export function MonitorCard({
   cocineroNombre,
   cocineros,
   changingCocinero,
+  deployState,
   onSetMode,
   onChromeZoom,
   onChangeCocinero,
@@ -35,6 +37,15 @@ export function MonitorCard({
   const transmitting = Boolean(windowOnMonitor);
   const src = preview || windowOnMonitor?.thumbnail;
   const cookLabel = cocineroNombre || (cocineroId ? 'Cocinero' : 'Sin cocinero');
+  const badge = deployState === 'abierto'
+    ? { text: 'Abierto', className: 'open' }
+    : deployState === 'login'
+      ? { text: 'Login', className: 'login' }
+      : deployState === 'sin-senal'
+        ? { text: 'Sin señal', className: 'nosignal' }
+        : transmitting
+          ? { text: 'Transmitiendo', className: 'tx' }
+          : { text: 'Libre', className: 'free' };
   return (
     <div
       className={`monitor-card${monitor.isPrimary ? ' primary' : ''}${transmitting ? ' tx-glow' : ''}`}
@@ -42,9 +53,7 @@ export function MonitorCard({
     >
       <div className="head">
         <span className="idx">M{monitor.index}</span>
-        <span className={`badge ${transmitting ? 'tx' : 'free'}`}>
-          {transmitting ? 'Transmitiendo' : 'Libre'}
-        </span>
+        <span className={`badge ${badge.className}`}>{badge.text}</span>
       </div>
       <div className="cocinero-line" title={cookLabel}>
         {changingCocinero ? 'Cambiando cocinero…' : cookLabel}

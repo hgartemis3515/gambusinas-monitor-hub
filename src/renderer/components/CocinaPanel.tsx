@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CocinaLayoutImport, HubCocinero, LayoutProfile, LayoutSlot } from '@shared/types';
+import type { CocinaLayoutImport, HubCocinero, KioskViewState, LayoutProfile, LayoutSlot } from '@shared/types';
 import type { HubApi } from '../../preload/index';
 import { ChromeZoomSlider } from './ChromeZoomSlider';
 import { CocineroSelect } from './CocineroSelect';
@@ -7,6 +7,13 @@ import { CocineroSelect } from './CocineroSelect';
 interface Props {
   onRefresh: () => void;
   onError: (msg: string | null) => void;
+}
+
+function KioskState({ state }: { state: KioskViewState | undefined }): React.ReactElement {
+  if (state === 'abierto') return <span className="kiosk-state open">Abierto</span>;
+  if (state === 'login') return <span className="kiosk-state login">Login</span>;
+  if (state === 'sin-senal') return <span className="kiosk-state nosignal">Sin señal</span>;
+  return <span className="muted">…</span>;
 }
 
 function perfilLabel(slot: LayoutSlot): string {
@@ -28,6 +35,7 @@ export function CocinaPanel({ onRefresh, onError }: Props): React.ReactElement {
   const [despegando, setDespegando] = React.useState<number | null>(null);
   const [cocineros, setCocineros] = React.useState<HubCocinero[]>([]);
   const [cambiando, setCambiando] = React.useState<number | null>(null);
+  const [deployByMonitor, setDeployByMonitor] = React.useState<Map<number, KioskViewState>>(new Map());
 
   function getHub(): HubApi | null {
     return (window as unknown as { hub?: HubApi }).hub ?? null;
@@ -49,6 +57,29 @@ export function CocinaPanel({ onRefresh, onError }: Props): React.ReactElement {
       onError('Inbox: ' + (e as Error).message);
     }
   }, [onError]);
+
+  React.useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      const hub = getHub();
+      if (!hub?.getDeployStatus) return;
+      try {
+        const rows = await hub.getDeployStatus();
+        if (stop) return;
+        const map = new Map<number, KioskViewState>();
+        for (const row of rows) map.set(row.monitorIndex, row.state);
+        setDeployByMonitor(map);
+      } catch {
+        /* estado best-effort */
+      }
+    };
+    void tick();
+    const id = setInterval(() => void tick(), 3000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, []);
 
   React.useEffect(() => {
     void load();
@@ -210,6 +241,7 @@ export function CocinaPanel({ onRefresh, onError }: Props): React.ReactElement {
                 <th>Perfil</th>
                 <th>Guarniciones</th>
                 <th>Zoom Chrome</th>
+                <th>Estado</th>
                 <th></th>
               </tr>
             </thead>
@@ -233,6 +265,9 @@ export function CocinaPanel({ onRefresh, onError }: Props): React.ReactElement {
                       value={zooms[String(s.monitorIndex)] ?? 100}
                       onChange={(z) => handleZoom(s.monitorIndex, z)}
                     />
+                  </td>
+                  <td>
+                    <KioskState state={deployByMonitor.get(s.monitorIndex)} />
                   </td>
                   <td>
                     <button

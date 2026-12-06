@@ -3,11 +3,17 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import WebSocket from 'ws';
 import { logger } from '../shared/logger.js';
+import {
+  clampZoom,
+  cdpOriginFromDebuggerUrl,
+  cocinaAuthBootstrapSource,
+  KIOSK_PROBE_EXPRESSION,
+  setHubZoomParam,
+  type KioskProbe,
+} from './deploySession.js';
 
 export function clampChromeZoom(n: unknown): number {
-  const v = Number(n);
-  if (!Number.isFinite(v)) return 100;
-  return Math.min(200, Math.max(50, Math.round(v)));
+  return clampZoom(n);
 }
 
 /**
@@ -36,16 +42,7 @@ export function debugPortForMonitor(index: number): number {
 }
 
 export function withHubZoom(url: string, percent: number): string {
-  const z = clampChromeZoom(percent);
-  try {
-    const u = new URL(url);
-    u.searchParams.set('hubZoom', String(z));
-    return u.toString();
-  } catch {
-    const stripped = url.replace(/([?&])hubZoom=\d+/g, '').replace(/\?&/, '?').replace(/&&/g, '&');
-    const sep = stripped.includes('?') ? '&' : '?';
-    return `${stripped}${sep}hubZoom=${z}`;
-  }
+  return setHubZoomParam(url, percent);
 }
 
 function zoomsPath(): string {
@@ -84,7 +81,9 @@ type CdpResult = { result?: unknown; error?: { message?: string } };
 
 function withCdpSession<T>(wsUrl: string, fn: (call: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(wsUrl, {
+      headers: { Origin: cdpOriginFromDebuggerUrl(wsUrl) },
+    });
     let nextId = 1;
     const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
     const timer = setTimeout(() => {
@@ -216,4 +215,78 @@ export async function setAndApplyChromeZoom(
   const zoom = await setChromeZoomPersist(monitorIndex, percent);
   const live = await applyChromeZoomLive(monitorIndex, zoom);
   return { zoom, live };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForPageWs(port: number, timeoutMs: number): Promise<string | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const wsUrl = await pageWsUrl(port);
+      if (wsUrl) return wsUrl;
+    } catch {
+      /* el puerto aún no escucha */
+    }
+    await sleep(200);
+  }
+  return null;
+}
+
+/** Escribe cocinaAuth antes de que cargue la app y abre la URL sin poner el JWT en el proceso. */
+export async function injectAuthAndNavigate(
+  monitorIndex: number,
+  authJson: string,
+  url: string,
+): Promise<boolean> {
+  const port = debugPortForMonitor(monitorIndex);
+  const wsUrl = await waitForPageWs(port, 8000);
+  if (!wsUrl) return false;
+  const source = cocinaAuthBootstrapSource(authJson);
+  try {
+    await withCdpSession(wsUrl, async (call) => {
+      await call('Page.addScriptToEvaluateOnNewDocument', { source });
+      await call('Runtime.evaluate', { expression: source, returnByValue: true });
+      const href = evalValue<string>(
+        await call('Runtime.evaluate', { expression: 'location.href', returnByValue: true }),
+      );
+      const here = typeof href === 'string' ? href.split('#')[0] : '';
+      const dest = url.split('#')[0];
+      if (here === dest) {
+        await call('Page.reload', { ignoreCache: true });
+      } else {
+        const nav = (await call('Page.navigate', { url })) as { errorText?: string };
+        if (nav?.errorText) throw new Error(nav.errorText);
+      }
+      return true;
+    });
+    return true;
+  } catch (err) {
+    logger.warn('injectAuthAndNavigate', { monitorIndex, message: (err as Error).message });
+    return false;
+  }
+}
+
+export async function probeKioskPage(monitorIndex: number): Promise<KioskProbe | null> {
+  const port = debugPortForMonitor(monitorIndex);
+  try {
+    const wsUrl = await pageWsUrl(port);
+    if (!wsUrl) return null;
+    return await withCdpSession(wsUrl, async (call) => {
+      const value = evalValue<{ loginForm?: boolean; hasAuth?: boolean }>(
+        await call('Runtime.evaluate', {
+          expression: KIOSK_PROBE_EXPRESSION,
+          returnByValue: true,
+        }),
+      );
+      return {
+        loginForm: value?.loginForm === true,
+        hasAuth: value?.hasAuth === true,
+      };
+    });
+  } catch {
+    return null;
+  }
 }

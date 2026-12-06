@@ -146,3 +146,21 @@ export async function startHubSocket(): Promise<void> {
 export function getStatus(): string {
   return _status;
 }
+
+export function waitForHubConnected(timeoutMs: number): Promise<boolean> {
+  if (getStatus() === 'connected') return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (getStatus() === 'connected') {
+        clearInterval(timer);
+        resolve(true);
+        return;
+      }
+      if (Date.now() - started >= timeoutMs) {
+        clearInterval(timer);
+        resolve(false);
+      }
+    }, 200);
+  });
+}
