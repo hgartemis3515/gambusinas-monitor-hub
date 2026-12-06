@@ -54,7 +54,8 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           name: v${{ steps.ver.outputs.version }}
           body: |
-            Inicio automático al prender la PC y despegar ventanas de Cocina al arrancar (si hay backend y layout guardados).
+            Desplegar ventanas abre la cocina del cocinero asignado, sin pantalla de login.
+            Si la sesión guardada venció, el Hub avisa y pide reenviar el layout desde App Cocina.
           files: |
             release/GambusinasMonitorHub-Setup-*.exe
             release/GambusinasMonitorHub-Setup-*.exe.blockmap
